@@ -1,10 +1,40 @@
-# Engine Sound Synth · procedural car engine audio for racing games
+# Fury Acoustics
 
-**A browser synthesizer that generates each cylinder firing on the audio clock without recordings. Export seamless rpm loops, stems and one-shots for your game.**
+Design engine sounds for Fury Chassis in a browser or from the command line. Based on [Engine Sound Synth](https://github.com/rawcommit-dev/engine-sound-synth) under its [original license](LICENSE).
 
-[![Visits](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth.svg?view=total&label=demo%20visits&color=14b8a6)](https://hits.sh/rawcommit-dev.github.io/engine-sound-synth/)
+## Start with the Audi
 
-[**▶ Live demo**](https://rawcommit-dev.github.io/engine-sound-synth/)
+Use Node 22.14 or newer. No npm install or audio device is required. The included Audi retains the original Sport quattro S1 E2 settings.
+
+```sh
+npm run sound -- validate audi-sport-quattro-s1
+npm run sound -- preview audi-sport-quattro-s1
+npm run sound -- export audi-sport-quattro-s1 --target fury
+```
+
+Listen to `cars/audi-sport-quattro-s1/previews/showcase.wav` for idle, acceleration and lift. The other previews isolate those runs plus revs, cruising, the limiter and a simplified point-source flyby. These are scripted auditions. Actual gameplay depends on the chassis loop mix.
+
+## Design a new car
+
+```sh
+npm run sound -- presets
+npm run sound -- create my-r34 --base nissan-skyline-r34
+node cli/sound.js parameters
+npm run sound -- validate my-r34
+npm run sound -- preview my-r34
+```
+
+Edit `cars/my-r34/preset.json`. Use [the Audi example](cars/audi-sport-quattro-s1/preset.json) as a reference. Each car has a standalone JSON snapshot and a research log. The base field records its origin. The CLI reads every setting from params. Import that JSON in the browser to use the sliders, then save the browser JSON back to the car folder. Keep the original base when the browser labels an edited preset custom. See [the agent workflow](AGENTS.md).
+
+## Deliver a Fury pack
+
+Each export writes a new timestamped directory in `exports/<id>/`. It contains a manifest, 48 kHz stereo PCM WAVs and an EngineSound.luau table template. Only folders with a manifest are complete. Loop rows start 500 RPM above idle and stop at the last 500 RPM step at or below redline and strictly below the limiter. The client pitches the final pair through any remaining gap. The browser ZIP retains the upstream general-purpose grid.
+
+After upload, replace the template zeros with real asset IDs. Use the on recording first in each pair. Match bang and backfire files by number. Cars without a blow-off valve omit that effect. The current Fury player still expects a valid silent asset for that slot. Register the completed table under the car ID in Fury's sound registry and include the ID in its order list. This tool does not upload or edit a game.
+
+Run `npm test` for synthesis and CLI tests. Generated previews, local references and exports are ignored by Git.
+
+## Browser synthesizer
 
 ![Main screen: Lamborghini Murciélago preset bouncing off the rev limiter](docs/main.jpg)
 

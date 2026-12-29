@@ -44,7 +44,7 @@ export function mixStems(ch, params, { mute = {}, solo = {}, only = null, gainDb
   return [L, R];
 }
 
-function softClip(chs) {
+export function softClip(chs) {
   for (const c of chs) for (let i = 0; i < c.length; i++) { const x = c[i], ax = Math.abs(x); if (ax > 0.9) c[i] = Math.sign(x) * (0.9 + 0.1 * Math.tanh((ax - 0.9) / 0.1)); }
   return chs;
 }
@@ -136,9 +136,11 @@ export async function exportPack(params, opts = {}) {
   const top = Math.min(red, lim - 25);
   const step = Math.max(100, opts.rpmStep || 500);
   const from = Math.max(idle + step * 0.5, opts.rpmFrom || 1000);
-  const grid = [];
-  for (let r = Math.ceil(from / step) * step; r < top - step * 0.3; r += step) grid.push(r);
-  grid.push(Math.round(top));
+  const grid = opts.rpmGrid || [];
+  if (!opts.rpmGrid) {
+    for (let r = Math.ceil(from / step) * step; r < top - step * 0.3; r += step) grid.push(r);
+    grid.push(Math.round(top));
+  }
   const loads = [];
   if (opts.loads?.on !== false) loads.push(['on', 1]);
   if (opts.loads?.off !== false) loads.push(['off', 0]);
@@ -152,13 +154,17 @@ export async function exportPack(params, opts = {}) {
     for (let k = 1; k <= 3; k++) jobs.push({ kind: 'shot', name: `backfire_series_${k}`, only: ['pops'], seconds: 1.8, tl: [{ time: 0.02, type: 'backfire', value: 1 }], seed: 100 + k });
     for (let k = 1; k <= 3; k++) jobs.push({ kind: 'shot', name: `bang_${k}`, only: ['pops'], seconds: 0.6, tl: [{ time: 0.01, type: 'bang', value: 1 }], seed: 200 + k });
     jobs.push({ kind: 'shot', name: 'crackle', only: ['pops'], seconds: 0.6, tl: [{ time: 0.01, type: 'crackle' }], seed: 300 });
-    jobs.push({ kind: 'shot', name: 'shift_clunk', only: ['transmission'], seconds: 0.5, tl: [{ time: 0.01, type: 'shift' }], gear: 2 });
-    jobs.push({ kind: 'shot', name: 'shift_up', seconds: 1.4, shift: true });
-    jobs.push({ kind: 'shot', name: 'rev_blip', seconds: 3.2, blip: true });
+    if (opts.drivingShots !== false) {
+      jobs.push({ kind: 'shot', name: 'shift_clunk', only: ['transmission'], seconds: 0.5, tl: [{ time: 0.01, type: 'shift' }], gear: 2 });
+      jobs.push({ kind: 'shot', name: 'shift_up', seconds: 1.4, shift: true });
+      jobs.push({ kind: 'shot', name: 'rev_blip', seconds: 3.2, blip: true });
+    }
   }
   if (opts.stems !== false) jobs.push({ kind: 'demo', name: 'demo_run', seconds: opts.demoSeconds || 9 });
 
-  const zip = new ZipWriter();
+  // The CLI supplies the same DSP with a Node block driver and a directory sink.
+  const render = opts.render || renderStems;
+  const zip = opts.sink || new ZipWriter();
   const manifest = {
     generator: 'Engine Sound Synth (procedural)', format: 1, created: new Date().toISOString(),
     preset: opts.presetId || 'custom', car: PRESETS[opts.presetId]?.car || null, engine: PRESETS[opts.presetId]?.engine || null,
@@ -178,7 +184,7 @@ export async function exportPack(params, opts = {}) {
       const unit = job.limiter ? 1 / (+params['lim.rate'] || 22) : cyc;
       const Lsec = Math.max(1, Math.round(loopSec / unit)) * unit;
       const L = Math.round(Lsec * sr), X = Math.round(Math.min(0.12, Lsec * 0.25) * sr);
-      const ch = await renderStems({ params, sr, seconds: (W + L + X) / sr + 0.01, rpm: job.rpm, thr: job.load, seed: 1000 + done, boost: boostAt(params, job.rpm, job.load) });
+      const ch = await render({ params, sr, seconds: (W + L + X) / sr + 0.01, rpm: job.rpm, thr: job.load, seed: 1000 + done, boost: boostAt(params, job.rpm, job.load) });
       const mix = softClip(makeLoop(mixStems(ch, params, { mute: opts.mute, solo: opts.solo, gainDb }), W, L, X));
       const file = `${job.folder}/${job.name}.wav`;
       zip.add(file, encodeWav(mix, sr, { bits, loop: [0, L - 1], mono }));
@@ -203,7 +209,7 @@ export async function exportPack(params, opts = {}) {
         rpm = [[0, idle], [0.25, idle], [0.85, red * 0.85], [2.6, idle], [3.2, idle]];
         thr = [[0, 0], [0.25, 0], [0.26, 1], [0.8, 1], [0.81, 0], [3.2, 0]];
       }
-      const ch = await renderStems({ params, sr, seconds: job.seconds, rpm, thr, timeline: tl, gear, seed: job.seed || 77 });
+      const ch = await render({ params, sr, seconds: job.seconds, rpm, thr, timeline: tl, gear, seed: job.seed || 77 });
       const mix = softClip(mixStems(ch, params, { only: job.only || null, mute: opts.mute, solo: job.only ? {} : opts.solo, gainDb }));
       const file = `oneshots/${job.name}.wav`;
       zip.add(file, encodeWav(mix, sr, { bits, mono }));
@@ -212,7 +218,7 @@ export async function exportPack(params, opts = {}) {
       const S = job.seconds, lift = S * 0.62;
       const rpm = [[0, idle], [1, idle], [lift - 1.2, lim + 30], [lift, lim + 30], [lift + 0.05, red * 0.98], [S - 1, idle], [S, idle]];
       const thr = [[0, 0], [1, 0], [1.01, 1], [lift, 1], [lift + 0.01, 0], [S, 0]];
-      const ch = await renderStems({ params, sr, seconds: S, rpm, thr, seed: 4242, gear: 3 });
+      const ch = await render({ params, sr, seconds: S, rpm, thr, seed: 4242, gear: 3 });
       STEMS.forEach((s) => {
         const st = softClip(mixStems(ch, params, { only: [s], gainDb })); const f = `stems/${s}.wav`;
         zip.add(f, encodeWav(st, sr, { bits, mono })); manifest.stems.push({ file: f, stem: s });
@@ -225,5 +231,5 @@ export async function exportPack(params, opts = {}) {
   }
   zip.add('manifest.json', JSON.stringify(manifest, null, 2));
   report('ZIP');
-  return { blob: zip.blob(), manifest };
+  return { blob: zip.blob?.(), manifest };
 }
